@@ -1,9 +1,10 @@
+
+
 import os
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 import matplotlib.pyplot as plt
-import matplotlib.tri as mtri
 from matplotlib.collections import LineCollection
 import gmsh
 os.makedirs("Figures_Python_Project3_V2", exist_ok=True)                    # Create output folder for all V2 figures
@@ -144,13 +145,6 @@ for m, (Nth, Nr) in enumerate(Mesh_struct):
 slope_r_fvm_q1  = np.polyfit(np.log(dr_fvm_q1),  np.log(errors_fvm_q1), 1)[0]   # Overall convergence order w.r.t. dr
 slope_th_fvm_q1 = np.polyfit(np.log(dth_fvm_q1), np.log(errors_fvm_q1), 1)[0]   # Overall convergence order w.r.t. dtheta
 
-# Cache the finest FVM Q1 solution for contour plots
-finest_Nth, finest_Nr = Mesh_struct[-1]
-u_fvm_q1_finest   = u.copy()
-err_fvm_q1_finest = diff.copy()
-r_fvm_q1_finest   = r.copy()
-th_fvm_q1_finest  = th.copy()
-
 # ============================================================
 # Part 2: FVM P1 unstructured (vertex-centered median-dual, triangular)
 # ============================================================
@@ -162,8 +156,6 @@ h_tri           = np.zeros(len(target_h_tri))                               # Me
 N_nodes_tri     = np.zeros(len(target_h_tri), dtype=int)                    # Total node count per triangular mesh
 N_elem_tri      = np.zeros(len(target_h_tri), dtype=int)                    # Total triangle count per mesh
 mesh_data_tri   = []                                                        # Cache (x_node, y_node, tri) for visualization and reuse in FEM P1
-mesh_sol_fvm_p1 = []                                                        # Cache FVM P1 numerical solution at each mesh
-mesh_err_fvm_p1 = []                                                        # Cache FVM P1 pointwise error at each mesh
 
 gmsh.initialize()                                                           # Start Gmsh (kept active through FEM P1 which reuses these meshes)
 gmsh.option.setNumber("General.Terminal", 0)
@@ -303,8 +295,6 @@ for m, h_target in enumerate(target_h_tri):
     N_nodes_tri[m]   = N                                                    # Save node count
     N_elem_tri[m]    = Ne                                                   # Save triangle count
     mesh_data_tri.append((x_node, y_node, tri))                             # Cache mesh for visualization and FEM P1 reuse
-    mesh_sol_fvm_p1.append(u.copy())                                        # Cache solution for visualization
-    mesh_err_fvm_p1.append(u - u_exact)                                     # Cache error for visualization
 
 slope_h_fvm_p1 = np.polyfit(np.log(h_tri), np.log(errors_fvm_p1), 1)[0]     # Overall convergence order w.r.t. h_mean
 
@@ -511,8 +501,6 @@ slope_th_fem_q1 = np.polyfit(np.log(dth_fem_q1), np.log(errors_fem_q1), 1)[0]
 # ============================================================
 
 errors_fem_p1   = np.zeros(len(target_h_tri))                               # L2 error for each P1 FEM mesh
-mesh_sol_fem_p1 = []                                                        # Cache FEM P1 solution at each mesh
-mesh_err_fem_p1 = []                                                        # Cache FEM P1 pointwise error at each mesh
 
 gp_tri_xi  = np.array([0.5,      0.5,      0.0])                            # 2nd order Gauss quadrature on triangle: edge midpoints
 gp_tri_eta = np.array([0.0,      0.5,      0.5])                            # in reference (xi, eta) with xi+eta <= 1
@@ -593,8 +581,6 @@ for m in range(len(target_h_tri)):
         u_exact[k] = (r_at_node[k] - 1.0/r_at_node[k]) * np.sin(th_at_node[k])
 
     errors_fem_p1[m] = np.linalg.norm(u - u_exact) / np.sqrt(N)
-    mesh_sol_fem_p1.append(u.copy())
-    mesh_err_fem_p1.append(u - u_exact)
 
 gmsh.finalize()                                                             # End Gmsh (all unstructured meshes generated)
 
@@ -604,7 +590,7 @@ slope_h_fem_p1 = np.polyfit(np.log(h_tri), np.log(errors_fem_p1), 1)[0]     # Ov
 # Convergence tables
 # ============================================================
 
-print("=== Table 1: FVM Q1 structured (vertex-centered median-dual) ===")
+print("=== Table 1: Q1 quadrilateral FVM (vertex-centered median-dual, structured) ===")
 print(f"{'Mesh':<15} {'dr':<12} {'dtheta':<12} {'Error':<12} {'Rate_r':<10} {'Rate_th':<10}")
 for m in range(len(Mesh_struct)):
     mesh_str = str(Mesh_struct[m][0]) + " x " + str(Mesh_struct[m][1])
@@ -623,7 +609,7 @@ for m in range(len(Mesh_struct)):
 print(f"  Overall convergence order (dr)     : {slope_r_fvm_q1:.2f}")
 print(f"  Overall convergence order (dtheta) : {slope_th_fvm_q1:.2f}")
 
-print("\n=== Table 2: FVM P1 unstructured (vertex-centered median-dual, Gmsh triangles) ===")
+print("\n=== Table 2: P1 triangular FVM (vertex-centered median-dual, unstructured Gmsh) ===")
 print(f"{'Nodes':<10} {'Triangles':<12} {'h_mean':<12} {'Error':<12} {'Rate_h':<10}")
 for m in range(len(target_h_tri)):
     err_str = f"{errors_fvm_p1[m]:.4e}"
@@ -636,7 +622,27 @@ for m in range(len(target_h_tri)):
     print(f"{N_nodes_tri[m]:<10} {N_elem_tri[m]:<12} {h_str:<12} {err_str:<12} {rate_h_str:<10}")
 print(f"  Overall convergence order (h) : {slope_h_fvm_p1:.2f}")
 
-print("\n=== Table 3: FDM structured (5-point central, polar coords) ===")
+print("\n=== Table 3: P1 triangular FEM (Galerkin, unstructured Gmsh, 2nd order Gauss quadrature) ===")
+print(f"{'Nodes':<10} {'Triangles':<12} {'h_mean':<12} {'Error':<12} {'Rate_h':<10}")
+for m in range(len(target_h_tri)):
+    err_str = f"{errors_fem_p1[m]:.4e}"
+    h_str   = f"{h_tri[m]:.6f}"
+    if m == 0:
+        rate_h_str = "---"
+    else:
+        rate_h_val = np.log(errors_fem_p1[m-1]/errors_fem_p1[m]) / np.log(h_tri[m-1]/h_tri[m])
+        rate_h_str = f"{rate_h_val:.2f}"
+    print(f"{N_nodes_tri[m]:<10} {N_elem_tri[m]:<12} {h_str:<12} {err_str:<12} {rate_h_str:<10}")
+print(f"  Overall convergence order (h) : {slope_h_fem_p1:.2f}")
+
+print("\n=== Table 3b: Unstructured FVM P1 vs FEM P1 (head-to-head on identical Gmsh triangle meshes) ===")
+print(f"{'Nodes':<10} {'h_mean':<12} {'FVM P1 error':<16} {'FEM P1 error':<16} {'|diff|':<14}")
+for m in range(len(target_h_tri)):
+    diff_str = f"{abs(errors_fvm_p1[m] - errors_fem_p1[m]):.4e}"
+    print(f"{N_nodes_tri[m]:<10} {h_tri[m]:<12.6f} {errors_fvm_p1[m]:<16.4e} {errors_fem_p1[m]:<16.4e} {diff_str:<14}")
+print(f"  FVM P1 slope (h) : {slope_h_fvm_p1:.2f}    FEM P1 slope (h) : {slope_h_fem_p1:.2f}")
+
+print("\n=== Table 4: Finite Difference Method (5-point central, polar coords) ===")
 print(f"{'Mesh':<15} {'dr':<12} {'dtheta':<12} {'Error':<12} {'Rate_r':<10} {'Rate_th':<10}")
 for m in range(len(Mesh_struct)):
     mesh_str = str(Mesh_struct[m][0]) + " x " + str(Mesh_struct[m][1])
@@ -655,7 +661,7 @@ for m in range(len(Mesh_struct)):
 print(f"  Overall convergence order (dr)     : {slope_r_fdm:.2f}")
 print(f"  Overall convergence order (dtheta) : {slope_th_fdm:.2f}")
 
-print("\n=== Table 4: FEM Q1 structured (Galerkin, 2x2 Gauss) ===")
+print("\n=== Table 5: Finite Element Method (Q1, structured, 2x2 Gauss) ===")
 print(f"{'Mesh':<15} {'dr':<12} {'dtheta':<12} {'Error':<12} {'Rate_r':<10} {'Rate_th':<10}")
 for m in range(len(Mesh_struct)):
     mesh_str = str(Mesh_struct[m][0]) + " x " + str(Mesh_struct[m][1])
@@ -674,49 +680,20 @@ for m in range(len(Mesh_struct)):
 print(f"  Overall convergence order (dr)     : {slope_r_fem_q1:.2f}")
 print(f"  Overall convergence order (dtheta) : {slope_th_fem_q1:.2f}")
 
-print("\n=== Table 5: FEM P1 unstructured (Galerkin, 3-pt Gauss, degree-2 exact) ===")
-print(f"{'Nodes':<10} {'Triangles':<12} {'h_mean':<12} {'Error':<12} {'Rate_h':<10}")
-for m in range(len(target_h_tri)):
-    err_str = f"{errors_fem_p1[m]:.4e}"
-    h_str   = f"{h_tri[m]:.6f}"
-    if m == 0:
-        rate_h_str = "---"
-    else:
-        rate_h_val = np.log(errors_fem_p1[m-1]/errors_fem_p1[m]) / np.log(h_tri[m-1]/h_tri[m])
-        rate_h_str = f"{rate_h_val:.2f}"
-    print(f"{N_nodes_tri[m]:<10} {N_elem_tri[m]:<12} {h_str:<12} {err_str:<12} {rate_h_str:<10}")
-print(f"  Overall convergence order (h) : {slope_h_fem_p1:.2f}")
-
-print("\n=== Table 6: Head-to-head FVM P1 vs FEM P1 (identical triangular meshes) ===")
-print(f"{'Nodes':<10} {'h_mean':<12} {'FVM P1':<16} {'FEM P1':<16} {'|diff|':<14}")
-for m in range(len(target_h_tri)):
-    diff_str = f"{abs(errors_fvm_p1[m] - errors_fem_p1[m]):.4e}"
-    print(f"{N_nodes_tri[m]:<10} {h_tri[m]:<12.6f} {errors_fvm_p1[m]:<16.4e} {errors_fem_p1[m]:<16.4e} {diff_str:<14}")
-print(f"  FVM P1 slope (h) : {slope_h_fvm_p1:.2f}    FEM P1 slope (h) : {slope_h_fem_p1:.2f}")
-
-print("\n=== Table 7: Combined summary of all five methods ===")
-print(f"{'Mesh idx':<10} {'FVM Q1':<14} {'FVM P1':<14} {'FDM':<14} {'FEM Q1':<14} {'FEM P1':<14}")
+print("\n=== Table 6: Combined comparison (all five methods) ===")
+print(f"{'Mesh idx':<10} {'FVM Q1':<14} {'FVM P1':<14} {'FEM P1 unstr':<16} {'FDM':<14} {'FEM Q1':<14}")
 for m in range(len(Mesh_struct)):
-    line  = f"{m:<10} "
-    line += f"{errors_fvm_q1[m]:<14.4e} "
-    line += f"{errors_fvm_p1[m]:<14.4e} "
-    line += f"{errors_fdm[m]:<14.4e} "
-    line += f"{errors_fem_q1[m]:<14.4e} "
-    line += f"{errors_fem_p1[m]:<14.4e}"
+    mesh_str = str(Mesh_struct[m][0]) + "x" + str(Mesh_struct[m][1])
+    line = f"{mesh_str:<10} {errors_fvm_q1[m]:<14.4e} {errors_fvm_p1[m]:<14.4e} {errors_fem_p1[m]:<16.4e} {errors_fdm[m]:<14.4e} {errors_fem_q1[m]:<14.4e}"
     print(line)
-print(f"{'Slope':<10} "
-      f"{slope_r_fvm_q1:<14.2f} "
-      f"{slope_h_fvm_p1:<14.2f} "
-      f"{slope_r_fdm:<14.2f} "
-      f"{slope_r_fem_q1:<14.2f} "
-      f"{slope_h_fem_p1:<14.2f}")
+print(f"{'Slope':<10} {slope_r_fvm_q1:<14.2f} {slope_h_fvm_p1:<14.2f} {slope_h_fem_p1:<16.2f} {slope_r_fdm:<14.2f} {slope_r_fem_q1:<14.2f}")
 
 # ============================================================
 # Convergence plots (9 plots)
 # ============================================================
 
 # ----- Plot 1: FVM Q1 (structured) vs Delta_R -----
-fig1 = plt.figure()
+fig1 = plt.figure(figsize=(19.2, 10.8))
 ax1 = fig1.add_subplot(1, 1, 1)
 ax1.loglog(dr_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 (median-dual)', zorder=3)
 c_ref = errors_fvm_q1[0] / dr_fvm_q1[0]**2
@@ -732,10 +709,10 @@ ax1.set_title(r'FVM Q1 (median-dual) - Convergence vs $\Delta r$  (slope = ' + s
 ax1.legend()
 ax1.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_01_fvm_q1_convergence_dr.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_01_fvm_q1_convergence_dr.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 2: FVM Q1 (structured) vs Delta_Theta -----
-fig2 = plt.figure()
+fig2 = plt.figure(figsize=(19.2, 10.8))
 ax2 = fig2.add_subplot(1, 1, 1)
 ax2.loglog(dth_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 (median-dual)', zorder=3)
 c_ref2 = errors_fvm_q1[0] / dth_fvm_q1[0]**2
@@ -751,10 +728,10 @@ ax2.set_title(r'FVM Q1 (median-dual) - Convergence vs $\Delta\theta$  (slope = '
 ax2.legend()
 ax2.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_02_fvm_q1_convergence_dtheta.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_02_fvm_q1_convergence_dtheta.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 3: Structured methods (FVM Q1, FDM, FEM Q1) vs Delta_R -----
-fig3 = plt.figure()
+fig3 = plt.figure(figsize=(19.2, 10.8))
 ax3 = fig3.add_subplot(1, 1, 1)
 ax3.loglog(dr_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 (slope = ' + str(round(slope_r_fvm_q1, 2)) + ')', zorder=3)
 ax3.loglog(dr_fdm,    errors_fdm,    'rs-', label='FDM (slope = '    + str(round(slope_r_fdm,    2)) + ')', zorder=3)
@@ -772,10 +749,10 @@ ax3.set_title(r'Structured Methods Convergence vs $\Delta r$ (FVM Q1 vs FDM vs F
 ax3.legend(loc='upper left')
 ax3.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_03_structured_convergence_dr.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_03_structured_convergence_dr.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 4: Structured methods (FVM Q1, FDM, FEM Q1) vs Delta_Theta -----
-fig4 = plt.figure()
+fig4 = plt.figure(figsize=(19.2, 10.8))
 ax4 = fig4.add_subplot(1, 1, 1)
 ax4.loglog(dth_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 (slope = ' + str(round(slope_th_fvm_q1, 2)) + ')', zorder=3)
 ax4.loglog(dth_fdm,    errors_fdm,    'rs-', label='FDM (slope = '    + str(round(slope_th_fdm,    2)) + ')', zorder=3)
@@ -793,12 +770,12 @@ ax4.set_title(r'Structured Methods Convergence vs $\Delta\theta$ (FVM Q1 vs FDM 
 ax4.legend(loc='upper left')
 ax4.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_04_structured_convergence_dtheta.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_04_structured_convergence_dtheta.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 5: FEM P1 triangular (unstructured) vs h_mean -----
-fig5 = plt.figure()
+fig5 = plt.figure(figsize=(19.2, 10.8))
 ax5 = fig5.add_subplot(1, 1, 1)
-ax5.loglog(h_tri, errors_fem_p1, 'cs-', label='FEM P1 (Galerkin, 3-pt Gauss)', zorder=3)
+ax5.loglog(h_tri, errors_fem_p1, 'cs-', label='FEM P1 (Galerkin, 2nd order Gauss)', zorder=3)
 c_ref5 = errors_fem_p1[0] / h_tri[0]**2
 ax5.loglog(h_tri, c_ref5 * h_tri**2, 'k--', alpha=0.4, label=r'$O(h^2)$')
 for m in range(len(target_h_tri)):
@@ -812,10 +789,10 @@ ax5.set_title(r'FEM P1 (triangular, unstructured) - Convergence vs $h_{mean}$ (s
 ax5.legend(loc='upper left')
 ax5.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_05_fem_p1_convergence_h.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_05_fem_p1_convergence_h.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 6: FVM P1 triangular (unstructured) vs h_mean -----
-fig6 = plt.figure()
+fig6 = plt.figure(figsize=(19.2, 10.8))
 ax6 = fig6.add_subplot(1, 1, 1)
 ax6.loglog(h_tri, errors_fvm_p1, 'mo-', label='FVM P1 (median-dual)', zorder=3)
 c_ref6 = errors_fvm_p1[0] / h_tri[0]**2
@@ -831,13 +808,13 @@ ax6.set_title(r'FVM P1 (triangular, unstructured) - Convergence vs $h_{mean}$ (s
 ax6.legend(loc='upper left')
 ax6.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_06_fvm_p1_convergence_h.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_06_fvm_p1_convergence_h.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 7: Triangular unstructured comparison FEM P1 vs FVM P1 vs h_mean -----
-fig7 = plt.figure()
+fig7 = plt.figure(figsize=(19.2, 10.8))
 ax7 = fig7.add_subplot(1, 1, 1)
 ax7.loglog(h_tri, errors_fvm_p1, 'mo-',  label='FVM P1 (median-dual)        slope = ' + str(round(slope_h_fvm_p1, 2)), zorder=3, markersize=9)
-ax7.loglog(h_tri, errors_fem_p1, 'cs--', label='FEM P1 (Galerkin, 3-pt Gauss) slope = ' + str(round(slope_h_fem_p1, 2)), zorder=4, markersize=6)
+ax7.loglog(h_tri, errors_fem_p1, 'cs--', label='FEM P1 (Galerkin, 2nd order Gauss) slope = ' + str(round(slope_h_fem_p1, 2)), zorder=4, markersize=6)
 c_ref7 = errors_fvm_p1[0] / h_tri[0]**2
 ax7.loglog(h_tri, c_ref7 * h_tri**2, 'k--', alpha=0.4, label=r'$O(h^2)$')
 for m in range(len(target_h_tri)):
@@ -851,10 +828,10 @@ ax7.set_title('Triangular Unstructured Comparison: FEM P1 vs FVM P1')
 ax7.legend(loc='upper left')
 ax7.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_07_triangular_unstructured_convergence_h.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_07_triangular_unstructured_convergence_h.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 8: ALL METHODS COMPARISON vs Delta_R (structured) and h_mean (unstructured) -----
-fig8 = plt.figure()
+fig8 = plt.figure(figsize=(19.2, 10.8))
 ax8 = fig8.add_subplot(1, 1, 1)
 ax8.loglog(dr_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 structured  (slope = ' + str(round(slope_r_fvm_q1, 2)) + ')', zorder=3)
 ax8.loglog(dr_fdm,    errors_fdm,    'rs-', label='FDM structured       (slope = ' + str(round(slope_r_fdm,    2)) + ')', zorder=3)
@@ -870,10 +847,10 @@ ax8.set_title(r'All Methods Comparison vs $\Delta r$ & $h_{mean}$')
 ax8.legend(loc='upper left', fontsize=8)
 ax8.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_08_all_methods_convergence_dr_h.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_08_all_methods_convergence_dr_h.png', dpi=200, bbox_inches='tight')
 
 # ----- Plot 9: ALL METHODS COMPARISON vs Delta_Theta (structured) and h_mean (unstructured) -----
-fig9 = plt.figure()
+fig9 = plt.figure(figsize=(19.2, 10.8))
 ax9 = fig9.add_subplot(1, 1, 1)
 ax9.loglog(dth_fvm_q1, errors_fvm_q1, 'bo-', label='FVM Q1 structured  (slope = ' + str(round(slope_th_fvm_q1, 2)) + ')', zorder=3)
 ax9.loglog(dth_fdm,    errors_fdm,    'rs-', label='FDM structured       (slope = ' + str(round(slope_th_fdm,    2)) + ')', zorder=3)
@@ -889,7 +866,7 @@ ax9.set_title(r'All Methods Comparison vs $\Delta\theta$ & $h_{mean}$')
 ax9.legend(loc='upper left', fontsize=8)
 ax9.grid(True, which='both', alpha=0.15, zorder=0)
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_09_all_methods_convergence_dtheta_h.png', bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_09_all_methods_convergence_dtheta_h.png', dpi=200, bbox_inches='tight')
 
 # ============================================================
 # Mesh visualizations
@@ -927,7 +904,7 @@ for idx, (Nth, Nr) in enumerate(Mesh_struct):
     ax.set_xlabel('x')
     ax.set_ylabel('y')
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fvm_q1_meshes.png', dpi=200, bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fvm_q1_meshes.png', dpi=300, bbox_inches='tight')
 
 # --- 3-panel FVM P1 unstructured meshes ---
 figm2, axesm2 = plt.subplots(1, 3, figsize=(19.2, 6.4))
@@ -959,7 +936,7 @@ for idx in range(len(target_h_tri)):
     ax.set_xlabel('x')
     ax.set_ylabel('y')
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fvm_p1_meshes.png', dpi=200, bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fvm_p1_meshes.png', dpi=300, bbox_inches='tight')
 
 # --- 3-panel FEM P1 unstructured meshes (same triangle meshes, cyan to match plot colour) ---
 figm3, axesm3 = plt.subplots(1, 3, figsize=(19.2, 6.4))
@@ -991,7 +968,7 @@ for idx in range(len(target_h_tri)):
     ax.set_xlabel('x')
     ax.set_ylabel('y')
 plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fem_p1_meshes.png', dpi=200, bbox_inches='tight')
+plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fem_p1_meshes.png', dpi=300, bbox_inches='tight')
 
 # --- Individual 4K FVM Q1 mesh plots ---
 for idx, (Nth, Nr) in enumerate(Mesh_struct):
@@ -1073,75 +1050,5 @@ for idx in range(len(target_h_tri)):
     plt.tight_layout()
     plt.savefig('Figures_Python_Project3_V2/p3v2_mesh_fem_p1_h' + str(target_h_tri[idx]) + '.png', dpi=200, bbox_inches='tight')
     plt.close()
-
-# ============================================================
-# Contour plots: numerical solution and pointwise error at finest mesh of each method
-# ============================================================
-
-# --- FVM Q1 finest (structured) ---
-Nth_f = finest_Nth
-Nr_f  = finest_Nr
-th_f  = th_fvm_q1_finest
-r_f   = r_fvm_q1_finest
-X_q1  = np.zeros((Nth_f + 1, Nr_f))
-Y_q1  = np.zeros((Nth_f + 1, Nr_f))
-U_q1  = np.zeros((Nth_f + 1, Nr_f))
-E_q1  = np.zeros((Nth_f + 1, Nr_f))
-for i in range(Nth_f):
-    for j in range(Nr_f):
-        X_q1[i, j] = r_f[j]*np.cos(th_f[i])
-        Y_q1[i, j] = r_f[j]*np.sin(th_f[i])
-        U_q1[i, j] = u_fvm_q1_finest[i, j]
-        E_q1[i, j] = err_fvm_q1_finest[i, j]
-X_q1[Nth_f, :] = X_q1[0, :]                                                 # Close the periodic seam for plotting
-Y_q1[Nth_f, :] = Y_q1[0, :]
-U_q1[Nth_f, :] = U_q1[0, :]
-E_q1[Nth_f, :] = E_q1[0, :]
-
-figc1, axc1 = plt.subplots(figsize=(8, 7))
-cfc1 = axc1.contourf(X_q1, Y_q1, U_q1, levels=40, cmap='viridis')
-figc1.colorbar(cfc1, ax=axc1, label='u')
-axc1.set_aspect('equal')
-axc1.set_title('FVM Q1 solution at ' + str(finest_Nth) + 'x' + str(finest_Nr))
-axc1.set_xlabel('x')
-axc1.set_ylabel('y')
-plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_contour_fvm_q1_solution.png', dpi=200, bbox_inches='tight')
-
-figc2, axc2 = plt.subplots(figsize=(8, 7))
-cfc2 = axc2.contourf(X_q1, Y_q1, np.abs(E_q1), levels=40, cmap='magma')
-figc2.colorbar(cfc2, ax=axc2, label='|u - u_exact|')
-axc2.set_aspect('equal')
-axc2.set_title('FVM Q1 absolute error at ' + str(finest_Nth) + 'x' + str(finest_Nr))
-axc2.set_xlabel('x')
-axc2.set_ylabel('y')
-plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_contour_fvm_q1_error.png', dpi=200, bbox_inches='tight')
-
-# --- FVM P1 finest (unstructured triangular) ---
-x_node, y_node, tri = mesh_data_tri[-1]
-u_p1_finest = mesh_sol_fvm_p1[-1]
-e_p1_finest = mesh_err_fvm_p1[-1]
-triang = mtri.Triangulation(x_node, y_node, tri)
-
-figc3, axc3 = plt.subplots(figsize=(8, 7))
-cfc3 = axc3.tricontourf(triang, u_p1_finest, levels=40, cmap='viridis')
-figc3.colorbar(cfc3, ax=axc3, label='u')
-axc3.set_aspect('equal')
-axc3.set_title('FVM P1 solution at h=' + str(target_h_tri[-1]) + ' (' + str(N_nodes_tri[-1]) + ' nodes)')
-axc3.set_xlabel('x')
-axc3.set_ylabel('y')
-plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_contour_fvm_p1_solution.png', dpi=200, bbox_inches='tight')
-
-figc4, axc4 = plt.subplots(figsize=(8, 7))
-cfc4 = axc4.tricontourf(triang, np.abs(e_p1_finest), levels=40, cmap='magma')
-figc4.colorbar(cfc4, ax=axc4, label='|u - u_exact|')
-axc4.set_aspect('equal')
-axc4.set_title('FVM P1 absolute error at h=' + str(target_h_tri[-1]) + ' (' + str(N_nodes_tri[-1]) + ' nodes)')
-axc4.set_xlabel('x')
-axc4.set_ylabel('y')
-plt.tight_layout()
-plt.savefig('Figures_Python_Project3_V2/p3v2_contour_fvm_p1_error.png', dpi=200, bbox_inches='tight')
 
 plt.show()
