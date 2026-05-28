@@ -923,6 +923,64 @@ for idx in range(len(target_h)):
     plt.savefig('Figures_Python_Project3/p3_fvm_p1_mesh_h' + str(target_h[idx]) + '.png', dpi=200, bbox_inches='tight')
     plt.close()
 
+# --- 3-panel FEM P1 unstructured mesh plots (same triangle meshes as FVM P1, plotted for the FEM section) ---
+fig_fem_p1, axes_fem_p1 = plt.subplots(1, 3, figsize=(19.2, 6.4))
+for idx in range(len(target_h)):
+    x_node, y_node, tri = mesh_data2[idx]
+    ax = axes_fem_p1[idx]
+
+    if idx == 0:
+        lw_elem = 0.8
+    elif idx == 1:
+        lw_elem = 0.4
+    else:
+        lw_elem = 0.2
+
+    edges = []
+    for e in range(len(tri)):
+        nds = tri[e]
+        pts = [(x_node[nds[0]], y_node[nds[0]]),
+               (x_node[nds[1]], y_node[nds[1]]),
+               (x_node[nds[2]], y_node[nds[2]]),
+               (x_node[nds[0]], y_node[nds[0]])]
+        edges.append(pts)
+
+    lc = LineCollection(edges, colors='c', linewidths=lw_elem)              # Cyan to match the FEM P1 convergence-plot colour
+    ax.add_collection(lc)
+    ax.autoscale()
+    ax.set_aspect('equal')
+    ax.set_title('FEM P1: h=' + str(target_h[idx]) + ' (' + str(len(tri)) + ' tris, ' + str(N_nodes2[idx]) + ' nodes)')
+    ax.set_xlabel('x')
+    ax.set_ylabel('y')
+plt.tight_layout()
+plt.savefig('Figures_Python_Project3/p3_fem_p1_meshes.png', dpi=200, bbox_inches='tight')
+
+# --- Individual 4K FEM P1 mesh plots ---
+for idx in range(len(target_h)):
+    x_node, y_node, tri = mesh_data2[idx]
+    lw_elem = [0.8, 0.4, 0.2][idx]
+
+    edges = []
+    for e in range(len(tri)):
+        nds = tri[e]
+        pts = [(x_node[nds[0]], y_node[nds[0]]),
+               (x_node[nds[1]], y_node[nds[1]]),
+               (x_node[nds[2]], y_node[nds[2]]),
+               (x_node[nds[0]], y_node[nds[0]])]
+        edges.append(pts)
+
+    fig, ax = plt.subplots(figsize=(19.2, 19.2))
+    lc = LineCollection(edges, colors='c', linewidths=lw_elem)
+    ax.add_collection(lc)
+    ax.autoscale()
+    ax.set_aspect('equal')
+    ax.set_title('FEM P1: h=' + str(target_h[idx]) + ' (' + str(len(tri)) + ' tris, ' + str(N_nodes2[idx]) + ' nodes)', fontsize=20)
+    ax.set_xlabel('x', fontsize=16)
+    ax.set_ylabel('y', fontsize=16)
+    plt.tight_layout()
+    plt.savefig('Figures_Python_Project3/p3_fem_p1_mesh_h' + str(target_h[idx]) + '.png', dpi=200, bbox_inches='tight')
+    plt.close()
+
 
 # ============================================================
 # Contour plots: numerical solution and pointwise error at finest mesh
