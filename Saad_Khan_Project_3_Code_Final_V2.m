@@ -14,16 +14,16 @@
 %
 % Figures are saved to:  Figures_Matlab_Project3_V2   (separate from the Python folder)
 %
-% REQUIRES the Gmsh SDK for MATLAB on the path (for Parts 2 and 5):
-%   Download from https://gmsh.info , then before running uncomment & edit:
-%   addpath('C:/gmsh-sdk/gmsh-4.15.2-Windows64-sdk/lib');
+% REQUIRES the standalone Gmsh executable (for Parts 2 & 5 unstructured meshing).
+%   gmsh has NO official MATLAB API, so this code drives the gmsh.exe program
+%   (writes a .geo, runs gmsh.exe -2, parses the .msh) - giving the SAME mesh as the Python run.
+%   Download the standalone app (gmsh-x.x.x-Windows64.zip, NOT the -sdk) from https://gmsh.info ,
+%   unzip it into this project folder. find_gmsh_exe() auto-detects it; or hard-code its path there.
 % =========================================================================
 clear; clc; close all;
 
 outdir = 'Figures_Matlab_Project3_V2';                                      % Output folder for all MATLAB V2 figures
 if ~exist(outdir,'dir'), mkdir(outdir); end
-
-% addpath('C:/gmsh-sdk/gmsh-4.15.2-Windows64-sdk/lib');                     % <-- set your Gmsh SDK path here
 
 % =========================================================================
 % Part 1: FVM Q1 structured (vertex-centered median-dual, quadrilateral)
@@ -157,52 +157,14 @@ N_nodes_tri   = zeros(nHT,1);                                               % To
 N_elem_tri    = zeros(nHT,1);                                               % Total triangle count per mesh
 mesh_data_tri = cell(nHT,1);                                                % Cache mesh for visualization and FEM P1 reuse
 
-gmsh.initialize();                                                          % Start Gmsh
-gmsh.option.setNumber('General.Terminal', 0);
+gmsh_exe = find_gmsh_exe();                                                 % Locate a runnable standalone gmsh.exe (see local function)
 
 for m = 1:nHT
     h_t = target_h_tri(m);
 
-    gmsh.clear();
-    gmsh.model.add(sprintf('annulus_tri_%d', m));
-    outer = gmsh.model.occ.addDisk(0,0,0, 2.0, 2.0);                       % Outer disk of radius 2
-    inner = gmsh.model.occ.addDisk(0,0,0, 1.0, 1.0);                       % Inner disk of radius 1
-    gmsh.model.occ.cut({2,outer}, {2,inner});                             % Annulus = outer disk minus inner disk
-    gmsh.model.occ.synchronize();
-
-    gmsh.option.setNumber('Mesh.CharacteristicLengthMin', h_t);            % Target minimum element size
-    gmsh.option.setNumber('Mesh.CharacteristicLengthMax', h_t);            % Target maximum element size
-    gmsh.option.setNumber('Mesh.RecombineAll', 0);                         % Keep triangles (do NOT recombine into quads)
-    gmsh.option.setNumber('Mesh.ElementOrder', 1);                         % Linear (P1) triangles
-    gmsh.option.setNumber('Mesh.Algorithm', 6);                            % Frontal-Delaunay
-    gmsh.model.mesh.generate(2);
-
-    [nodeTags, nodeCoords, ~] = gmsh.model.mesh.getNodes();
-    nodeCoords = reshape(nodeCoords, 3, [])';                              % (N x 3)
-    N = length(nodeTags);
-    tag2idx = containers.Map('KeyType','int64','ValueType','int64');
-    for i = 1:N
-        tag2idx(int64(nodeTags(i))) = int64(i);                            % 1-based index
-    end
-    x_node = nodeCoords(:,1);  y_node = nodeCoords(:,2);                    % Physical node coordinates
-
-    [elemTypes, ~, elemNodeTags] = gmsh.model.mesh.getElements(2);
-    tri_list = [];
-    for t = 1:length(elemTypes)
-        if elemTypes(t) == 2                                               % Element type 2 = 3-node triangle
-            tags = elemNodeTags{t};
-            arr = reshape(tags, 3, [])';                                   % (Ne x 3) of Gmsh tags
-            loc = zeros(size(arr));
-            for row = 1:size(arr,1)
-                for q = 1:3
-                    loc(row,q) = tag2idx(int64(arr(row,q)));
-                end
-            end
-            tri_list = [tri_list; loc];
-        end
-    end
-    tri = tri_list;                                                        % Triangle connectivity (Ne x 3)
-    Ne  = size(tri,1);
+    [x_node, y_node, tri] = gmsh_annulus_mesh(gmsh_exe, h_t, m);            % Annulus P1 triangle mesh via gmsh.exe (.geo -> .msh)
+    N  = length(x_node);                                                   % Total number of nodes
+    Ne = size(tri,1);                                                      % Number of triangles
 
     nEnt = Ne*18;                                                          % 3 segments * 3 shape fns * 2 (left/right)
     row_a = zeros(nEnt,1); col_a = zeros(nEnt,1); val_a = zeros(nEnt,1);
@@ -531,8 +493,6 @@ for m = 1:nHT
     errors_fem_p1(m) = norm(u - u_exact) / sqrt(N);
 end
 
-gmsh.finalize();                                                            % End Gmsh (all unstructured meshes generated)
-
 p = polyfit(log(h_tri), log(errors_fem_p1), 1); slope_h_fem_p1 = p(1);     % Convergence order w.r.t. h_mean
 
 % =========================================================================
@@ -829,11 +789,79 @@ for idx = 1:nHT
     save_fig(fig, fullfile(outdir, sprintf('p3v2_mesh_fem_p1_h%g.png', target_h_tri(idx))));
 end
 
-fprintf('\nAll done. %d figures saved to %s/\n', 9 + 3 + 3*nMS + 3*nHT, outdir);
+fprintf('\nAll done. %d figures saved to %s/\n', 9 + 3 + nMS + 2*nHT, outdir);
 
 % =========================================================================
 % LOCAL FUNCTIONS
 % =========================================================================
+
+function exe = find_gmsh_exe()
+    % Locate a runnable standalone gmsh.exe (self-contained). Hard-code user_path to force one.
+    user_path = '';                                                        % <-- optionally set full path to gmsh.exe here
+    cands = {};
+    if ~isempty(user_path), cands{end+1} = user_path; end
+    cands{end+1} = fullfile(pwd,'gmsh-4.15.2-Windows64 (1)','gmsh-4.15.2-Windows64','gmsh.exe');
+    cands{end+1} = fullfile(pwd,'gmsh-4.15.2-Windows64','gmsh-4.15.2-Windows64','gmsh.exe');
+    cands{end+1} = fullfile(pwd,'gmsh-4.15.2-Windows64','gmsh.exe');
+    cands{end+1} = 'gmsh';                                                  % on the system PATH
+    exe = '';
+    for i = 1:numel(cands)
+        [st, ~] = system(['"' cands{i} '" --version']);                    % --version succeeds only if the exe + its DLLs load
+        if st == 0, exe = cands{i}; return; end
+    end
+    error(['Could not find a runnable gmsh.exe. Download the STANDALONE app ', ...
+           '(gmsh-x.x.x-Windows64.zip, NOT the -sdk) from https://gmsh.info, unzip it into ', ...
+           'this project folder, or set user_path inside find_gmsh_exe().']);
+end
+
+function [x_node, y_node, tri] = gmsh_annulus_mesh(gmsh_exe, h, m)
+    % Generate a P1 triangle mesh of the annulus r=[1,2] by driving gmsh.exe, then parse the .msh.
+    geo = fullfile(tempdir, sprintf('annulus_p3_%d.geo', m));
+    msh = fullfile(tempdir, sprintf('annulus_p3_%d.msh', m));
+    fid = fopen(geo, 'w');
+    fprintf(fid, 'SetFactory("OpenCASCADE");\n');
+    fprintf(fid, 'Disk(1) = {0, 0, 0, 2.0};\n');                           % Outer disk of radius 2
+    fprintf(fid, 'Disk(2) = {0, 0, 0, 1.0};\n');                           % Inner disk of radius 1
+    fprintf(fid, 'BooleanDifference(3) = { Surface{1}; Delete; }{ Surface{2}; Delete; };\n');  % Annulus
+    fprintf(fid, 'Mesh.MeshSizeMin = %.10g;\n', h);                        % Target minimum element size
+    fprintf(fid, 'Mesh.MeshSizeMax = %.10g;\n', h);                        % Target maximum element size
+    fprintf(fid, 'Mesh.Algorithm = 6;\n');                                 % Frontal-Delaunay (matches the Python run)
+    fclose(fid);
+    cmd = sprintf('"%s" "%s" -2 -format msh2 -o "%s" -v 0', gmsh_exe, geo, msh);
+    [st, out] = system(cmd);                                               % Generate the 2D mesh
+    if st ~= 0 || ~isfile(msh)
+        error('gmsh meshing failed (h=%g):\n%s', h, out);
+    end
+    [x_node, y_node, tri] = read_msh2(msh);                                % Parse nodes + triangle connectivity
+end
+
+function [x_node, y_node, tri] = read_msh2(fname)
+    % Parse a Gmsh ASCII msh2 file: node coords and 3-node triangle connectivity (1-based).
+    fid = fopen(fname, 'r'); x_node = []; y_node = []; tri = [];
+    while true
+        line = fgetl(fid);
+        if ~ischar(line), break; end
+        s = strtrim(line);
+        if strcmp(s, '$Nodes')
+            nn = str2double(fgetl(fid));                                   % Node count
+            C = textscan(fid, '%f %f %f %f', nn);                          % tag x y z
+            tags = C{1}; Nmax = round(max(tags));
+            x_node = zeros(Nmax,1); y_node = zeros(Nmax,1);
+            x_node(tags) = C{2}; y_node(tags) = C{3};                      % Index by tag (1-based, contiguous)
+        elseif strcmp(s, '$Elements')
+            ne = str2double(fgetl(fid));                                   % Element count (incl. points/lines/triangles)
+            tri = zeros(ne,3); k = 0;
+            for i = 1:ne
+                row = sscanf(fgetl(fid), '%d')';
+                if numel(row) >= 3 && row(2) == 2                          % type 2 = 3-node triangle
+                    k = k + 1; tri(k,:) = row(end-2:end);                  % last 3 columns = node ids
+                end
+            end
+            tri = tri(1:k,:);
+        end
+    end
+    fclose(fid);
+end
 
 function [x_node, y_node, nec] = build_q1_mesh(Nth, Nr)
     % Build structured annulus nodes and Q1 connectivity (periodic wrap in theta)
@@ -860,11 +888,9 @@ function [x_node, y_node, nec] = build_q1_mesh(Nth, Nr)
 end
 
 function save_fig(fig, fname)
-    % Save figure at 4K (300 dpi). exportgraphics requires R2020a+; fallback to print.
-    try
-        exportgraphics(fig, fname, 'Resolution', 300);
-    catch
-        print(fig, fname, '-dpng', '-r300');
-    end
+    % Save figure at true 4K. print renders the full figure at (figure-inch-size x 300 dpi):
+    % 12.8x7.2 in -> 3840x2160, 12.8x12.8 -> 3840x3840, 19.2x6.4 -> 5760x1920.
+    set(fig, 'PaperPositionMode', 'auto');
+    print(fig, fname, '-dpng', '-r300');
     close(fig);
 end
